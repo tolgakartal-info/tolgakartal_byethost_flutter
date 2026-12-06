@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/auth_models.dart';
 import '../services/auth_service.dart';
 
@@ -17,13 +18,47 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const String _prefRememberMe = 'remember_me';
+  static const String _prefSavedEmail = 'saved_email';
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _rememberMe = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedPreferences();
+  }
+
+  Future<void> _loadSavedPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final remember = prefs.getBool(_prefRememberMe) ?? false;
+    final savedEmail = prefs.getString(_prefSavedEmail) ?? '';
+
+    if (!mounted) return;
+    setState(() {
+      _rememberMe = remember;
+      if (remember && savedEmail.isNotEmpty) {
+        _emailController.text = savedEmail;
+      }
+    });
+  }
+
+  Future<void> _persistPreferences(String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefRememberMe, _rememberMe);
+    if (_rememberMe) {
+      await prefs.setString(_prefSavedEmail, email);
+    } else {
+      await prefs.remove(_prefSavedEmail);
+    }
+  }
 
   @override
   void dispose() {
@@ -37,6 +72,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final isValid = _formKey.currentState?.validate() ?? false;
     if (!isValid) return;
 
+    final email = _emailController.text.trim();
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -44,9 +81,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final response = await widget.authService.login(
-        _emailController.text.trim(),
+        email,
         _passwordController.text,
       );
+      await _persistPreferences(email);
       if (!mounted) return;
       widget.onLoginSuccess(response);
     } catch (e) {
@@ -155,7 +193,34 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       validator: _validatePassword,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: _rememberMe,
+                          onChanged: _isLoading
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    _rememberMe = value ?? false;
+                                  });
+                                },
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: _isLoading
+                                ? null
+                                : () {
+                                    setState(() {
+                                      _rememberMe = !_rememberMe;
+                                    });
+                                  },
+                            child: const Text('Beni Hatırla'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
                     SizedBox(
                       height: 48,
                       child: FilledButton(
