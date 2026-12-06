@@ -19,11 +19,17 @@ class LessonsScreen extends StatefulWidget {
 }
 
 class _LessonsScreenState extends State<LessonsScreen> {
+  final ScrollController _scrollController = ScrollController();
+
   List _lessons = [];
   int _selectedGradeId = 1;
   String? _selectedGradeTitle;
   int _total = 0;
+  int _currentPage = 1;
+  int? _lastPage;
+  bool _hasMore = true;
   bool _isLoading = true;
+  bool _isLoadingMore = false;
   bool _isGradesLoading = false;
   String? _error;
 
@@ -31,7 +37,27 @@ class _LessonsScreenState extends State<LessonsScreen> {
   void initState() {
     super.initState();
     _selectedGradeId = widget.initialGradeId;
-    _fetchLessons(_selectedGradeId);
+    _scrollController.addListener(_onScroll);
+    _fetchLessons(_selectedGradeId, reset: true);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    if (_isLoading || _isLoadingMore || !_hasMore || _error != null) return;
+
+    final maxScroll = _scrollController.position.maxScrollExtent;
+    final currentScroll = _scrollController.position.pixels;
+
+    if (currentScroll >= maxScroll - 220) {
+      _fetchLessons(_selectedGradeId, reset: false);
+    }
   }
 
   Dio _buildDio() {
@@ -386,22 +412,38 @@ class _LessonsScreenState extends State<LessonsScreen> {
           _selectedGradeId = gradeId;
           _selectedGradeTitle = title;
         });
-        _fetchLessons(gradeId);
+        _fetchLessons(gradeId, reset: true);
       }
     }
   }
 
-  Future<void> _fetchLessons(int gradeId) async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _fetchLessons(int gradeId, {bool reset = true}) async {
+    if (reset) {
+      setState(() {
+        _isLoading = true;
+        _isLoadingMore = false;
+        _error = null;
+        _currentPage = 1;
+        _lastPage = null;
+        _hasMore = true;
+      });
+    } else {
+      if (_isLoadingMore || !_hasMore) return;
+      setState(() {
+        _isLoadingMore = true;
+      });
+    }
+
+    final targetPage = reset ? 1 : _currentPage + 1;
 
     try {
       final dio = _buildDio();
       final response = await dio.get(
         '/lessons',
-        queryParameters: {'grade_id': gradeId},
+        queryParameters: {
+          'grade_id': gradeId,
+          'page': targetPage,
+        },
       );
 
       final body = response.data;
@@ -415,15 +457,36 @@ class _LessonsScreenState extends State<LessonsScreen> {
           : [];
 
       final meta = hasBodyMap ? body['meta'] : null;
-      final metaTotal = meta is Map
-          ? int.tryParse(meta['total']?.toString() ?? '') ??
-              parsedLessons.length
-          : parsedLessons.length;
+      final metaMap = meta is Map ? meta : null;
+      final responsePage =
+          int.tryParse(metaMap?['current_page']?.toString() ?? '') ??
+              targetPage;
+      final parsedLastPage =
+          int.tryParse(metaMap?['last_page']?.toString() ?? '');
+      final metaTotal =
+          int.tryParse(metaMap?['total']?.toString() ?? '');
 
       if (!mounted) return;
       setState(() {
-        _lessons = parsedLessons;
-        _total = metaTotal;
+        final mergedLessons = reset
+            ? parsedLessons
+            : [..._lessons, ...parsedLessons];
+
+        _lessons = mergedLessons;
+        _currentPage = responsePage;
+        _lastPage = parsedLastPage;
+        _total = metaTotal ??
+            (parsedLessons.length < 10 && reset
+                ? parsedLessons.length
+                : (_total > mergedLessons.length ? _total : mergedLessons.length));
+
+        if (parsedLastPage != null) {
+          _hasMore = responsePage < parsedLastPage && parsedLessons.isNotEmpty;
+        } else if (metaTotal != null) {
+          _hasMore = mergedLessons.length < metaTotal && parsedLessons.isNotEmpty;
+        } else {
+          _hasMore = parsedLessons.isNotEmpty;
+        }
       });
     } on DioException catch (e) {
       if (!mounted) return;
@@ -435,20 +498,35 @@ class _LessonsScreenState extends State<LessonsScreen> {
       final msg = respData is Map
           ? (respData['message']?.toString() ?? e.message)
           : e.message;
+      final errorMessage =
+          (msg != null && msg.isNotEmpty) ? msg : 'Dersler yüklenemedi.';
+
       setState(() {
-        _error = (msg != null && msg.isNotEmpty)
-            ? msg
-            : 'Dersler yüklenemedi.';
+        if (reset) {
+          _error = errorMessage;
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(errorMessage)),
+          );
+        }
       });
     } catch (e) {
       if (!mounted) return;
+      final errorMessage = e.toString().replaceFirst('Exception: ', '');
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        if (reset) {
+          _error = errorMessage;
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(errorMessage)),
+          );
+        }
       });
     } finally {
       if (mounted) {
         setState(() {
           _isLoading = false;
+          _isLoadingMore = false;
         });
       }
     }
@@ -458,6 +536,7 @@ class _LessonsScreenState extends State<LessonsScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final activeGradeText = _selectedGradeTitle ?? 'Sınıf seçilmedi';
+    final displayCount = _lessons.length + (_isLoadingMore ? 1 : 0);
 
     return Scaffold(
       appBar: AppBar(
@@ -517,11 +596,12 @@ class _LessonsScreenState extends State<LessonsScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => _fetchLessons(_selectedGradeId),
+              onRefresh: () => _fetchLessons(_selectedGradeId, reset: true),
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                       ? ListView(
+                          controller: _scrollController,
                           padding: const EdgeInsets.all(16),
                           children: [
                             Text(
@@ -532,17 +612,30 @@ class _LessonsScreenState extends State<LessonsScreen> {
                         )
                       : _lessons.isEmpty
                           ? ListView(
+                              controller: _scrollController,
                               padding: const EdgeInsets.all(16),
                               children: const [
                                 Text('Kayıtlı ders bulunamadı.'),
                               ],
                             )
                           : ListView.separated(
+                              controller: _scrollController,
                               padding: const EdgeInsets.all(16),
-                              itemCount: _lessons.length,
+                              itemCount: displayCount,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 10),
                               itemBuilder: (context, index) {
+                                if (index >= _lessons.length) {
+                                  return const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 12),
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                      ),
+                                    ),
+                                  );
+                                }
+
                                 final lesson = _lessons[index] as Map;
                                 final weekNumber = _extractWeekNumber(lesson);
                                 final weekTitle = _formatWeekTitle(lesson);
