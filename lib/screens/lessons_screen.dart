@@ -50,23 +50,29 @@ class _LessonsScreenState extends State<LessonsScreen> {
     );
   }
 
-  String _formatWeekTitle(Map lesson) {
+  String _extractWeekNumber(Map lesson) {
     final rawWeek = lesson['week'] ?? lesson['week_number'];
     if (rawWeek != null) {
       final text = rawWeek.toString().trim();
       if (text.isNotEmpty && text.toLowerCase() != 'null') {
-        final parsedNum = int.tryParse(text);
-        if (parsedNum != null) {
-          return '$parsedNum. Hafta';
-        }
         final match = RegExp(r'\d+').firstMatch(text);
-        if (match != null && !text.toLowerCase().contains('hafta')) {
-          return '${match.group(0)}. Hafta';
+        if (match != null) {
+          return match.group(0)!;
         }
         return text;
       }
     }
-    return 'Hafta Belirtilmemiş';
+    return '—';
+  }
+
+  String _formatWeekTitle(Map lesson) {
+    final weekNum = _extractWeekNumber(lesson);
+    if (weekNum == '—') return 'Hafta Belirtilmemiş';
+    final parsedNum = int.tryParse(weekNum);
+    if (parsedNum != null) {
+      return '$parsedNum. Hafta';
+    }
+    return weekNum;
   }
 
   dynamic _extractRawStatus(Map lesson) {
@@ -154,7 +160,6 @@ class _LessonsScreenState extends State<LessonsScreen> {
       return 'not_taught';
     }
 
-    // Sayısal durum kodları gelirse (örneğin 1: işlenmedi, 2: bu haftanın konusu, 3: işlendi)
     if (normalized == '3') return 'taught';
     if (normalized == '2') return 'current_week';
     if (normalized == '1' || normalized == '0') return 'not_taught';
@@ -539,6 +544,7 @@ class _LessonsScreenState extends State<LessonsScreen> {
                                   const SizedBox(height: 10),
                               itemBuilder: (context, index) {
                                 final lesson = _lessons[index] as Map;
+                                final weekNumber = _extractWeekNumber(lesson);
                                 final weekTitle = _formatWeekTitle(lesson);
                                 final lessonTitle =
                                     lesson['title']?.toString() ??
@@ -548,93 +554,139 @@ class _LessonsScreenState extends State<LessonsScreen> {
                                     lesson['description']?.toString() ?? '';
                                 final statusKey = _normalizeStatusKey(lesson);
                                 final statusText = _statusLabel(statusKey);
+                                final badgeBg = _statusBackgroundColor(statusKey);
+                                final badgeFg = _statusForegroundColor(statusKey);
+                                final badgeBorder = _statusBorderColor(statusKey);
 
                                 return Card(
                                   elevation: 0,
+                                  clipBehavior: Clip.antiAlias,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
                                       color: colorScheme.outlineVariant,
                                     ),
                                   ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
+                                  child: IntrinsicHeight(
+                                    child: Row(
                                       crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                          CrossAxisAlignment.stretch,
                                       children: [
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                weekTitle,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .titleMedium
-                                                    ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
+                                        Container(
+                                          width: 58,
+                                          decoration: BoxDecoration(
+                                            color: badgeBg,
+                                            border: Border(
+                                              right: BorderSide(
+                                                color: badgeBorder,
                                               ),
                                             ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: _statusBackgroundColor(
-                                                  statusKey,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(20),
-                                                border: Border.all(
-                                                  color: _statusBorderColor(
-                                                    statusKey,
-                                                  ),
-                                                ),
-                                              ),
-                                              child: Text(
-                                                statusText,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color:
-                                                          _statusForegroundColor(
-                                                        statusKey,
-                                                      ),
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          lessonTitle,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodyMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                        ),
-                                        if (description.isNotEmpty) ...[
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            description,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
                                           ),
-                                        ],
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.calendar_view_week_rounded,
+                                                size: 16,
+                                                color: badgeFg,
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                weekNumber,
+                                                textAlign: TextAlign.center,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleLarge
+                                                    ?.copyWith(
+                                                      color: badgeFg,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(14),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        weekTitle,
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .titleMedium
+                                                            ?.copyWith(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: badgeBg,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(20),
+                                                        border: Border.all(
+                                                          color: badgeBorder,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        statusText,
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .labelSmall
+                                                            ?.copyWith(
+                                                              color: badgeFg,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 6),
+                                                Text(
+                                                  lessonTitle,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                                if (description.isNotEmpty) ...[
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                    description,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall
+                                                        ?.copyWith(
+                                                          color: colorScheme
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
